@@ -137,6 +137,17 @@ exports.register = catchAsync(async (req, res) => {
     await createProfileForUser(user);
   } catch (err) {
     await User.findByIdAndDelete(user._id);
+    const duplicateFields = err.keyPattern || err.keyValue || {};
+    if (
+      role === 'student' &&
+      err.code === 11000 &&
+      Object.prototype.hasOwnProperty.call(duplicateFields, 'email')
+    ) {
+      return res.error(
+        409,
+        'A student profile with this email already exists, but no account was created. Please contact support.',
+      );
+    }
     throw err;
   }
 

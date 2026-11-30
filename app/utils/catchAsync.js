@@ -4,9 +4,15 @@ module.exports = (fn) => (req, res) =>
   fn(req, res).catch((err) => {
     console.error(err);
 
-    // Unique index error (email duplicate / race condition)
+    // Keep duplicate-key errors distinct from an existing user account.
     if (err.code === 11000) {
-      return res.error(409, 'Email already registered. Please login.');
+      const field = Object.keys(err.keyPattern || err.keyValue || {})[0];
+      return res.error(
+        409,
+        field
+          ? `A record with this ${field} already exists.`
+          : 'A record with this value already exists.',
+      );
     }
 
     // Mongoose validation error (jemon invalid role, choto password)

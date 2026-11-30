@@ -128,8 +128,8 @@ const studentProfileSchema = new Schema(
 
     department: { type: String, default: '', trim: true },
     institute: { type: String, default: '', trim: true },
-    boardRoll: { type: String, trim: true, unique: true, sparse: true },
-    registration: { type: String, trim: true, unique: true, sparse: true },
+    boardRoll: { type: String, trim: true },
+    registration: { type: String, trim: true },
     session: { type: String, default: '' },
     semester: { type: Number, min: 1, max: 8 },
     cgpa: { type: Number, min: 0, max: 4 },
@@ -188,5 +188,21 @@ studentProfileSchema.pre('save', function () {
 
 studentProfileSchema.index({ department: 1, semester: 1 });
 studentProfileSchema.index({ name: 'text', institute: 'text' });
+studentProfileSchema.index(
+  { boardRoll: 1 },
+  {
+    name: 'boardRoll_unique_nonempty',
+    unique: true,
+    partialFilterExpression: { boardRoll: { $type: 'string', $gt: '' } },
+  },
+);
+studentProfileSchema.index(
+  { registration: 1 },
+  {
+    name: 'registration_unique_nonempty',
+    unique: true,
+    partialFilterExpression: { registration: { $type: 'string', $gt: '' } },
+  },
+);
 
 module.exports = mongoose.model('StudentProfile', studentProfileSchema);
