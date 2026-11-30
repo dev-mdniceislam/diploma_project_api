@@ -2,6 +2,7 @@ const express = require('express');
 const {
   submitVerification,
   getMyVerification,
+  addMyVerificationMessage,
 } = require('../controller/verificationRequestController');
 const { restrictTo, verifyToken } = require('../middleware/authMiddleware');
 const { upload } = require('../middleware/multerMiddleware');
@@ -21,6 +22,7 @@ router.post(
   submitVerification,
 );
 
+router.patch('/me/message', addMyVerificationMessage);
 router.get('/me', getMyVerification);
 
 module.exports = router;

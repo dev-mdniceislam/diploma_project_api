@@ -28,6 +28,12 @@ const verificationRequestSchema = new mongoose.Schema(
         message: 'At least one verification document is required',
       },
     },
+    message: {
+      type: String,
+      trim: true,
+      maxlength: [2000, 'Message can be at most 2000 characters'],
+      default: '',
+    },
     status: {
       type: String,
       enum: ['pending', 'approved', 'rejected'],
@@ -50,6 +56,7 @@ verificationRequestSchema.index(
   { company: 1, status: 1 },
   { unique: true, partialFilterExpression: { status: 'pending' } },
 );
+verificationRequestSchema.index({ status: 1, reviewedAt: 1 });
 
 module.exports = mongoose.model(
   'VerificationRequest',

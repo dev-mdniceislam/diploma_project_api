@@ -6,6 +6,7 @@ const sendEmail = require('../utils/sendEmail');
 const catchAsync = require('../utils/catchAsync');
 const StudentProfile = require('../model/profileModel');
 const companyProfile = require('../model/companyProfileModel');
+const VerificationRequest = require('../model/verificationRequestModel');
 const ALLOWED_ROLES = ['student', 'company', 'admin'];
 const {
   registerOtpEmail,
@@ -34,13 +35,31 @@ const trySendEmail = async (options) => {
 };
 
 // Response a user er data (token thakle token soho)
-const userPayload = (user, token) => ({
-  id: user._id,
-  role: user.role,
-  name: user.name,
-  email: user.email,
-  ...(token && { token }),
-});
+const userPayload = async (user, token) => {
+  const payload = {
+    id: user._id,
+    role: user.role,
+    name: user.name,
+    email: user.email,
+    ...(token && { token }),
+  };
+
+  if (user.role === 'company') {
+    const request = await VerificationRequest.findOne({ company: user._id })
+      .sort({ createdAt: -1 })
+      .select('status')
+      .lean();
+    const company = await companyProfile
+      .findOne({ user: user._id })
+      .select('isVerified')
+      .lean();
+    payload.verificationStatus =
+      request?.status || (company?.isVerified ? 'approved' : 'not_applied');
+    payload.canApplyForVerification = !request && !company?.isVerified;
+  }
+
+  return payload;
+};
 
 const MAIL_FAIL_MSG = 'Email could not be sent. Please try again later.';
 const OTP_SENT_MSG = 'If this email exists, an OTP has been sent';
@@ -159,7 +178,7 @@ exports.register = catchAsync(async (req, res) => {
   return res.success(
     201,
     'User registered successfully',
-    userPayload(user, token),
+    await userPayload(user, token),
   );
 });
 // =====================================================
@@ -179,7 +198,11 @@ exports.login = catchAsync(async (req, res) => {
   }
 
   const token = generateToken(user._id, user.role);
-  return res.success(200, 'Login successful', userPayload(user, token));
+  return res.success(
+    200,
+    'Login successful',
+    await userPayload(user, token),
+  );
 });
 
 exports.getMe = catchAsync(async (req, res) => {
@@ -188,6 +211,8 @@ exports.getMe = catchAsync(async (req, res) => {
 
   let profile = null;
   let isVerified = false;
+  let verificationStatus;
+  let canApplyForVerification;
 
   if (user.role === 'student') {
     const student = await StudentProfile.findOne({ user: user._id })
@@ -202,8 +227,17 @@ exports.getMe = catchAsync(async (req, res) => {
       .findOne({ user: user._id })
       .select('profileUrl isVerified')
       .lean();
+    const verification = await VerificationRequest.findOne({
+      company: user._id,
+    })
+      .sort({ createdAt: -1 })
+      .select('status')
+      .lean();
     profile = company?.profileUrl ?? null;
     isVerified = company?.isVerified ?? false;
+    verificationStatus =
+      verification?.status || (isVerified ? 'approved' : 'not_applied');
+    canApplyForVerification = !verification && !isVerified;
   }
 
   return res.success(200, 'Profile fetched successfully', {
@@ -213,6 +247,10 @@ exports.getMe = catchAsync(async (req, res) => {
     email: user.email,
     isVerified,
     profile,
+    ...(user.role === 'company' && {
+      verificationStatus,
+      canApplyForVerification,
+    }),
   });
 });
 

@@ -112,3 +112,18 @@ exports.welcomeEmail = (user) => ({
     note: "If you didn't create this account, please ignore this email or contact our support team.",
   }),
 });
+
+exports.companyVerificationApprovedEmail = (user) => ({
+  subject: 'Company verification approved (Career Orbit)',
+  message: `Hi ${user.name},\n\nYour company verification request has been approved. Your company account is now verified.\n\nThank you for using Career Orbit.`,
+  html: layout({
+    subtitle: 'Company Verification Approved',
+    name: user.name,
+    intro:
+      'Your company verification request has been reviewed and approved. Your Career Orbit company account is now verified.',
+    highlight: box(
+      '<span style="font-size:18px;font-weight:bold;color:#4f46e5;">Company Verified</span>',
+    ),
+    note: 'You can now use the verified company features on Career Orbit.',
+  }),
+});

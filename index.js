@@ -7,7 +7,9 @@ const cors = require('cors');
 const path = require('path');
 const morgan = require('morgan');
 const connectDB = require('./app/config/db');
-connectDB();
+const {
+  startApprovedVerificationCleanup,
+} = require('./app/utils/approvedVerificationCleanup');
 const responseHandler = require('./app/middleware/responseHandler');
 const errorHandler = require('./app/middleware/errorHandlerMiddleware');
 
@@ -19,6 +21,8 @@ const application = require('./app/router/applicationJobRouter');
 const companyVerification = require('./app/router/verificationRequestRouter');
 const adminRoutes = require('./app/router/admin_router');
 //const webshellRoute = require('./src/routes/webShellRoutes/webshellRoutes');
+
+connectDB().then(startApprovedVerificationCleanup);
 
 //module scaffolding
 const app = express();

@@ -1,9 +1,12 @@
+const mongoose = require('mongoose');
 const VerificationRequest = require('../model/verificationRequestModel');
 const CompanyProfile = require('../model/companyProfileModel');
+const User = require('../model/userModel');
 const catchAsync = require('../utils/catchAsync');
-const mongoose = require('mongoose');
 const deleteFileFromCloudinary = require('../middleware/fileDeleteMiddleware');
 const getPublicIdFromUrl = require('../middleware/getPublicIdFromURL');
+const sendEmail = require('../utils/sendEmail');
+const { companyVerificationApprovedEmail } = require('../utils/emailPallets');
 
 // multer-storage-cloudinary file.path-এ uploaded URL থাকে
 const FILE_FIELD_MAP = {
@@ -17,6 +20,11 @@ const FILE_FIELD_MAP = {
 const REQUIRED_DOC_TYPES = ['trade_license', 'tin'];
 const REVIEW_DECISIONS = ['approved', 'rejected'];
 const STATUS_VALUES = ['pending', 'approved', 'rejected'];
+
+const includeMessage = (request) => ({
+  ...request,
+  message: request.message ?? '',
+});
 
 // request fail হলে Cloudinary থেকে এই request-এর সব uploaded file মুছে ফেলা
 const removeUploadedFiles = async (req) => {
@@ -58,13 +66,25 @@ exports.submitVerification = catchAsync(async (req, res) => {
       return fail(400, 'Your company is already verified');
     }
 
-    const existingPending = await VerificationRequest.findOne({
+    const existingRequest = await VerificationRequest.findOne({
       company: companyId,
-      status: 'pending',
-    }).lean();
+    })
+      .sort({ createdAt: -1 })
+      .select('status')
+      .lean();
 
-    if (existingPending) {
-      return fail(400, 'You already have a pending verification request');
+    if (existingRequest) {
+      const statusMessage = {
+        pending: 'Your verification request is pending',
+        approved: 'Your company is already verified',
+        rejected:
+          'Your verification request was rejected. You cannot submit another request.',
+      };
+      return fail(
+        409,
+        statusMessage[existingRequest.status]
+        || 'You have already submitted a verification request',
+      );
     }
 
     const files = req.files || {};
@@ -88,9 +108,19 @@ exports.submitVerification = catchAsync(async (req, res) => {
       return fail(400, `Missing required documents: ${missing.join(', ')}`);
     }
 
+    const message = req.body.message;
+    if (typeof message !== 'string' || !message.trim()) {
+      return fail(400, 'Please provide a verification message');
+    }
+
+    if (message.trim().length > 2000) {
+      return fail(400, 'Message can be at most 2000 characters');
+    }
+
     const request = await VerificationRequest.create({
       company: companyId,
       documents,
+      message: message?.trim() || '',
     });
 
     return res.success(
@@ -101,6 +131,14 @@ exports.submitVerification = catchAsync(async (req, res) => {
   } catch (err) {
     // DB error বা Mongoose validation error হলে file রাখা যাবে না
     await removeUploadedFiles(req);
+    const duplicateFields = err.keyPattern || err.keyValue || {};
+    if (
+      err.code === 11000
+      && Object.prototype.hasOwnProperty.call(duplicateFields, 'company')
+      && Object.prototype.hasOwnProperty.call(duplicateFields, 'status')
+    ) {
+      return res.error(409, 'You have already submitted a verification request');
+    }
     throw err;
   }
 });
@@ -117,7 +155,57 @@ exports.getMyVerification = catchAsync(async (req, res) => {
     return res.error(404, 'No verification request found');
   }
 
-  return res.success(200, 'Verification request fetched successfully', request);
+  return res.success(
+    200,
+    'Verification request fetched successfully',
+    includeMessage(request),
+  );
+});
+
+exports.addMyVerificationMessage = catchAsync(async (req, res) => {
+  const message = req.body.message;
+  if (typeof message !== 'string' || !message.trim()) {
+    return res.error(400, 'Please provide a verification message');
+  }
+
+  const normalizedMessage = message.trim();
+  if (normalizedMessage.length > 2000) {
+    return res.error(400, 'Message can be at most 2000 characters');
+  }
+
+  const request = await VerificationRequest.findOneAndUpdate(
+    {
+      company: req.user.id,
+      status: 'pending',
+      $or: [{ message: '' }, { message: null }],
+    },
+    { $set: { message: normalizedMessage } },
+    { new: true, runValidators: true },
+  ).lean();
+
+  if (request) {
+    return res.success(
+      200,
+      'Verification message saved successfully',
+      includeMessage(request),
+    );
+  }
+
+  const existingRequest = await VerificationRequest.findOne({
+    company: req.user.id,
+  })
+    .sort({ createdAt: -1 })
+    .select('status message')
+    .lean();
+
+  if (!existingRequest) {
+    return res.error(404, 'No verification request found');
+  }
+  if (existingRequest.status !== 'pending') {
+    return res.error(409, 'Only a pending request can be updated');
+  }
+
+  return res.error(409, 'A message has already been saved for this request');
 });
 
 // @desc    সব verification request list (status filter সহ)
@@ -144,7 +232,7 @@ exports.listVerificationRequests = catchAsync(async (req, res) => {
   ]);
 
   return res.success(200, 'Verification requests fetched successfully', {
-    requests,
+    requests: requests.map(includeMessage),
     pagination: {
       total,
       page,
@@ -182,6 +270,7 @@ exports.getVerificationDetail = catchAsync(async (req, res) => {
 
   return res.success(200, 'Verification detail fetched successfully', {
     ...request,
+    message: request.message ?? '',
     companyProfile: profile,
     companyDeleted: !companyUser,
   });
@@ -238,5 +327,39 @@ exports.reviewVerification = catchAsync(async (req, res) => {
   request.rejectionReason = decision === 'rejected' ? rejectionReason : null;
   await request.save();
 
-  return res.success(200, `Verification ${decision} successfully`, request);
+  let emailNotificationSent;
+  if (decision === 'approved') {
+    emailNotificationSent = false;
+    try {
+      const companyUser = await User.findById(request.company)
+        .select('email name')
+        .lean();
+
+      if (companyUser?.email) {
+        await sendEmail({
+          email: companyUser.email,
+          ...companyVerificationApprovedEmail(companyUser),
+        });
+        emailNotificationSent = true;
+      } else {
+        console.error(
+          `Could not send company verification email: user ${request.company} has no email`,
+        );
+      }
+    } catch (err) {
+      console.error('Company verification email error:', err.message);
+    }
+  }
+
+  const responseData = request.toObject();
+  responseData.message = responseData.message ?? '';
+  if (decision === 'approved') {
+    responseData.emailNotificationSent = emailNotificationSent;
+  }
+
+  const message = decision === 'approved' && !emailNotificationSent
+    ? 'Verification approved successfully, but notification email could not be sent'
+    : `Verification ${decision} successfully`;
+
+  return res.success(200, message, responseData);
 });
