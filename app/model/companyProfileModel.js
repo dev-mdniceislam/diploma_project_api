@@ -10,7 +10,7 @@ const engineeringDomainSchema = new mongoose.Schema(
 
 const campusPartnerSchema = new mongoose.Schema(
   {
-    instituteName: { type: String, required: true, trim: true },
+    instituteName: { type: String, trim: true, default: '' },
     annualInternQuota: { type: Number, min: 0, default: 0 },
     isMouVerified: { type: Boolean, default: false },
   },
