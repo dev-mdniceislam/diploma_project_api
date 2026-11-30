@@ -33,7 +33,7 @@ router.get(
   restrictTo('company'),
   companyCtrl.getMyCompanyProfile,
 );
-router.put(
+router.patch(
   '/company/me',
   restrictTo('company'),
   companyCtrl.upsertMyCompanyProfile,
