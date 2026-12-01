@@ -18,7 +18,7 @@ exports.myApplications = catchAsync(async (req, res) => {
   const apps = await Application.find({ applicant: studentProfile._id })
     .populate({
       path: 'job',
-      select: 'title jobType postedBy',
+      select: 'title jobType postedBy experience',
     })
     .sort({ createdAt: -1 });
 
@@ -115,7 +115,7 @@ exports.companyApplications = catchAsync(async (req, res) => {
   const applications = await Application.find(filter)
     .populate({
       path: 'job',
-      select: 'title jobType location deadline status',
+      select: 'title jobType location deadline status experience',
     })
     .populate({
       path: 'applicant',

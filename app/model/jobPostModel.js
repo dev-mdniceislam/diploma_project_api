@@ -74,6 +74,12 @@ const jobSchema = new mongoose.Schema(
       trim: true,
     },
 
+    experience: {
+      type: String,
+      trim: true,
+      maxlength: 10,
+    },
+
     vacancies: {
       type: Number,
       required: [true, 'Number of vacancies is required'],

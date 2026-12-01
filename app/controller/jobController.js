@@ -16,6 +16,7 @@ const ALLOWED_FIELDS = [
   'benefits',
   'semester',
   'educationRequirement',
+  'experience',
   'vacancies',
   'accommodation',
   'deadline',
@@ -67,6 +68,33 @@ exports.createJob = catchAsync(async (req, res) => {
   return res.success(201, 'Job posted successfully', job);
 });
 
+exports.updateJob = catchAsync(async (req, res) => {
+  const { id } = req.params;
+
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.error(400, 'Invalid job ID');
+  }
+
+  const job = await Job.findById(id);
+  if (!job) {
+    return res.error(404, 'Job not found');
+  }
+
+  if (String(job.postedBy) !== String(req.user.id)) {
+    return res.error(403, 'You are not allowed to edit this job');
+  }
+
+  const jobData = pickAllowedFields(req.body);
+  if (req.body.status !== undefined) {
+    jobData.status = req.body.status;
+  }
+
+  job.set(jobData);
+  await job.save();
+
+  return res.success(200, 'Job updated successfully', job);
+});
+
 exports.getJobById = catchAsync(async (req, res) => {
   const { id } = req.params;
 
@@ -99,6 +127,7 @@ exports.getJobById = catchAsync(async (req, res) => {
 // @route   GET /api/jobs
 // @access  Public
 // Query: page, limit, search, jobType, location, sort, accommodation
+// Search matches title, job type, department, and semester.
 exports.getAllJobs = catchAsync(async (req, res) => {
   const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 50);
@@ -127,13 +156,14 @@ exports.getAllJobs = catchAsync(async (req, res) => {
 
     const conditions = [
       { title: regex },
+      { jobType: regex },
       { departments: regex },
-      { description: regex },
+      { experience: regex },
     ];
 
-    const num = Number(term);
-    if (term !== '' && Number.isFinite(num)) {
-      conditions.push({ stipend: num });
+    const semester = Number(term);
+    if (Number.isInteger(semester) && semester >= 1 && semester <= 8) {
+      conditions.push({ semester });
     }
 
     filter.$or = conditions;
@@ -144,7 +174,7 @@ exports.getAllJobs = catchAsync(async (req, res) => {
   const [jobs, total] = await Promise.all([
     Job.find(filter)
       .select(
-        'title jobType location stipend departments description deadline postedBy createdAt',
+        'title jobType location stipend departments semester description experience deadline postedBy createdAt',
       )
       .sort(sort)
       .skip(skip)
@@ -193,7 +223,7 @@ exports.getAllJobs = catchAsync(async (req, res) => {
 exports.myPostedJobs = catchAsync(async (req, res) => {
   const jobs = await Job.find({ postedBy: req.user.id })
     .select(
-      'title jobType location departments benefits stipend deadline status vacancies accommodation createdAt',
+      'title jobType location departments semester benefits experience stipend deadline status vacancies accommodation createdAt',
     )
     .sort({ createdAt: -1 })
     .lean();
